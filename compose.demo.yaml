@@ -1,0 +1,18 @@
+services:
+  demo:
+    build:
+      context: .
+      target: demo
+    init: true
+    environment:
+      QA_PUBLIC_ORIGIN: "${QA_PUBLIC_ORIGIN:-http://127.0.0.1:8080}"
+      QA_SECONDS: "${QA_SECONDS:-90}"
+    ports:
+      - "${DEMO_BIND:-127.0.0.1}:${DEMO_PORT:-8080}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/qa').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
