@@ -1,0 +1,75 @@
+# Save as .gitlab-ci.yml in the project root.
+# Keep all deployment values in protected, masked CI/CD variables scoped to santa-demo.
+stages:
+  - build
+  - deploy
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+
+build:
+  stage: build
+  image: node:24-bookworm-slim
+  interruptible: true
+  script:
+    - unset SANTA_DEPLOY_KEY_B64 SANTA_DEPLOY_TARGET SANTA_HEALTH_URL SANTA_KNOWN_HOSTS_B64
+    - npm ci
+    - npm run build
+
+deploy:
+  stage: deploy
+  image: alpine:3.22
+  needs: [build]
+  resource_group: santa-demo
+  interruptible: false
+  timeout: 25m
+  environment:
+    name: santa-demo
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+  script:
+    - |
+      set +x
+      set -eu
+      fail() { echo "$1" >&2; exit 1; }
+      [ "${CI_DEBUG_TRACE:-false}" != true ] || fail "Disable CI debug tracing."
+      [ "${CI_COMMIT_REF_PROTECTED:-false}" = true ] || fail "Protect the main branch."
+      : "${SANTA_DEPLOY_TARGET:?Missing protected SSH target}"
+      : "${SANTA_HEALTH_URL:?Missing protected health URL}"
+      : "${SANTA_DEPLOY_KEY_B64:?Missing protected deploy key}"
+      : "${SANTA_KNOWN_HOSTS_B64:?Missing protected host pin}"
+      target="$SANTA_DEPLOY_TARGET"
+      url="$SANTA_HEALTH_URL"
+      unset SANTA_DEPLOY_TARGET SANTA_HEALTH_URL
+      case "$target" in *[!a-zA-Z0-9@._-]*) fail "Malformed SSH target." ;; esac
+      printf '%s\n' "$target" | grep -Eq '^[a-z_][a-z0-9_-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*$' || fail "Expected user and host."
+      host=${target#*@}
+      [ "$url" = "https://$host/qa" ] || fail "Health URL and SSH target do not match."
+      umask 077
+      d=$(mktemp -d)
+      trap 'rm -rf "$d"' EXIT
+      printf '%s' "$SANTA_DEPLOY_KEY_B64" | base64 -d > "$d/id" 2>/dev/null || fail "Invalid SSH key encoding."
+      printf '%s' "$SANTA_KNOWN_HOSTS_B64" | base64 -d > "$d/known_hosts" 2>/dev/null || fail "Invalid host key encoding."
+      unset SANTA_DEPLOY_KEY_B64 SANTA_KNOWN_HOSTS_B64
+      awk -v h="$host" '$1==h && $2=="ssh-ed25519" && NF==3 {ok=1} END {exit !(ok && NR==1)}' "$d/known_hosts" || fail "Host pin mismatch."
+      if ! command -v ssh >/dev/null || ! command -v curl >/dev/null; then
+        apk add --no-cache openssh-client curl
+      fi
+      if ! ssh -n -F /dev/null -i "$d/id" \
+        -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+        -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+        -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
+        -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$d/known_hosts" \
+        "$target" "deploy $CI_COMMIT_SHA" > "$d/result" 2>&1; then
+        grep -qi "host key verification failed" "$d/result" && fail "Server identity check failed."
+        grep -qi "permission denied" "$d/result" && fail "SSH authentication failed."
+        grep -qi "rollback verified" "$d/result" && fail "Previous version restored."
+        grep -Eqi "main advanced|current main HEAD" "$d/result" && fail "Commit superseded."
+        fail "SSH or server-side deployment failed."
+      fi
+      curl -qfs --max-time 15 --retry 3 --retry-all-errors "$url" -o "$d/qa" 2>/dev/null || fail "HTTPS check failed."
+      grep -q '/qa/restart' "$d/qa" || fail "Unexpected application response."
+      echo "Deployed $CI_COMMIT_SHA. HTTPS check passed."
