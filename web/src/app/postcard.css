@@ -1028,3 +1028,7 @@ input[type="range"]::-moz-range-thumb {
   }
   #root { margin-block: auto; }
 }
+
+@media (max-width: 730px) {
+  #stage:is(.opening, .letter-spread) .countdown { display: none; }
+}
