@@ -25,4 +25,3 @@ docker compose -f docker-compose.yml up -d --wait
 docker compose -f docker-compose.yml logs --tail=80 app
 ```
 
-Откройте `http://<STAND_NAME>.playground.gaz16.dev/`. Конфигурация использует entrypoint `web`. SQLite хранится в именованном томе `agree-registration-v1`, с префиксом проекта Compose. Новая база создаётся пустой. Дедлайн записывается при первом старте. Запуски одного рабочего стенда должны использовать одно и то же имя проекта Compose для доступа к его базе.
