@@ -1,0 +1,37 @@
+services:
+  app:
+    image: "${SANTA_IMAGE:?Set SANTA_IMAGE to the published Secret Santa image}"
+    environment:
+      PORT: "2222"
+      BEHIND_PROXY: "1"
+      REGISTRATION_CLOSES_AT: "${REGISTRATION_CLOSES_AT:-2026-12-12T00:00:00+03:00}"
+    expose:
+      - "2222"
+    volumes:
+      - agree-registration-v1:/data
+    networks:
+      - playground
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dept-tools_playground"
+      - "traefik.http.routers.${STAND_NAME:-secret-santa}.rule=Host(`${STAND_NAME:-secret-santa}.playground.gaz16.dev`)"
+      - "traefik.http.routers.${STAND_NAME:-secret-santa}.entrypoints=web"
+      - "traefik.http.services.${STAND_NAME:-secret-santa}.loadbalancer.server.port=2222"
+      - "playground.ttl-minutes=${STAND_TTL_MINUTES:-60}"
+      - "playground.started-at=${STAND_STARTED_AT:-0}"
+    mem_limit: 512m
+    cpus: 0.5
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2222/api/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  playground:
+    external: true
+    name: dept-tools_playground
+
+volumes:
+  agree-registration-v1:

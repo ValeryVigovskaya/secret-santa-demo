@@ -11,7 +11,6 @@
   "scripts": {
     "build": "npm run build --workspaces",
     "dev:api": "npm run dev -w api",
-    "dev:web": "npm run dev -w web",
-    "qa:postcard": "npm run build && node scripts/postcard-qa.mjs"
+    "dev:web": "npm run dev -w web"
   }
 }

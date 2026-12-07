@@ -2,21 +2,13 @@ name: Secret Santa
 
 'on':
   push:
-    branches: [main]
+    branches: [agree_vers]
   workflow_dispatch:
-    inputs:
-      mode:
-        description: 'check — только проверка, deploy — обновить сайт'
-        required: true
-        type: choice
-        default: check
-        options: [check, deploy]
 
 permissions: {}
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -31,66 +23,3 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
-
-  deploy:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    environment: santa-demo
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    concurrency:
-      group: santa-demo
-      cancel-in-progress: false
-    steps:
-      - name: Проверить версию на сервере и HTTPS
-        shell: bash
-        env:
-          MODE: ${{ github.event_name == 'push' && 'deploy' || inputs.mode }}
-          SANTA_DEPLOY_TARGET: ${{ secrets.SANTA_DEPLOY_TARGET }}
-          SANTA_HEALTH_URL: ${{ secrets.SANTA_HEALTH_URL }}
-          SANTA_DEPLOY_KEY_B64: ${{ secrets.SANTA_DEPLOY_KEY_B64 }}
-          SANTA_KNOWN_HOSTS_B64: ${{ secrets.SANTA_KNOWN_HOSTS_B64 }}
-        run: |
-          set +x
-          set -euo pipefail
-          fail() { echo "::error::$1" >&2; exit 1; }
-          [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Only main can deploy."
-          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "Unexpected commit format."
-          case "$MODE" in check|deploy) ;; *) fail "Invalid mode." ;; esac
-          : "${SANTA_DEPLOY_TARGET:?Missing SANTA_DEPLOY_TARGET in santa-demo}"
-          : "${SANTA_HEALTH_URL:?Missing SANTA_HEALTH_URL in santa-demo}"
-          : "${SANTA_DEPLOY_KEY_B64:?Missing SANTA_DEPLOY_KEY_B64 in santa-demo}"
-          : "${SANTA_KNOWN_HOSTS_B64:?Missing SANTA_KNOWN_HOSTS_B64 in santa-demo}"
-
-          target="$SANTA_DEPLOY_TARGET"
-          url="$SANTA_HEALTH_URL"
-          unset SANTA_DEPLOY_TARGET SANTA_HEALTH_URL
-          [[ "$target" =~ ^[a-z_][a-z0-9_-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || fail "Malformed SSH target."
-          host=${target#*@}
-          [[ "$url" == "https://$host/qa" ]] || fail "Check the HTTPS URL and SSH target."
-
-          umask 077
-          d=$(mktemp -d)
-          trap 'rm -rf -- "$d"' EXIT
-          printf '%s' "$SANTA_DEPLOY_KEY_B64" | base64 -d > "$d/id" 2>/dev/null || fail "Invalid deploy key encoding."
-          printf '%s' "$SANTA_KNOWN_HOSTS_B64" | base64 -d > "$d/known_hosts" 2>/dev/null || fail "Invalid host key encoding."
-          unset SANTA_DEPLOY_KEY_B64 SANTA_KNOWN_HOSTS_B64
-          awk -v h="$host" '$1==h && $2=="ssh-ed25519" && NF==3 {ok=1} END {exit !(ok && NR==1)}' "$d/known_hosts" || fail "Host pin mismatch."
-          ssh-keygen -y -P '' -f "$d/id" >/dev/null 2>&1 || fail "Invalid SSH deploy key."
-
-          if ! ssh -n -F /dev/null -i "$d/id" \
-            -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
-            -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 \
-            -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$d/known_hosts" \
-            "$target" "$MODE $GITHUB_SHA" > "$d/result" 2>&1; then
-            grep -qi "host key verification failed" "$d/result" && fail "Server identity check failed."
-            grep -qi "permission denied" "$d/result" && fail "SSH authentication failed."
-            grep -qi "rollback verified" "$d/result" && fail "Previous version restored."
-            grep -Eqi "main advanced|current main HEAD" "$d/result" && fail "Check the server repository and latest main commit."
-            fail "SSH or server-side deployment failed."
-          fi
-          grep -Fqx "$MODE $GITHUB_SHA OK" "$d/result" || fail "Server did not confirm this commit."
-          curl -qfs --max-time 15 --retry 3 --retry-all-errors "$url" -o "$d/qa" 2>/dev/null || fail "HTTPS check failed."
-          grep -q '/qa/restart' "$d/qa" || fail "Unexpected application response."
-          echo "$MODE $GITHUB_SHA OK. HTTPS check passed."

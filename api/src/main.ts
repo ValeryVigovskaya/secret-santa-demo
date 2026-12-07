@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Module, Post } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -62,8 +63,9 @@ class SantaController {
 class AppModule {}
 
 process.umask(0o077);
-const app = await NestFactory.create(AppModule, { logger: ['log', 'error', 'warn'] });
+const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['log', 'error', 'warn'] });
 app.setGlobalPrefix('api');
+if (process.env.STATIC_WEB_DIR) app.useStaticAssets(process.env.STATIC_WEB_DIR);
 app.enableShutdownHooks();
 if (process.env.BEHIND_PROXY === '1') app.getHttpAdapter().getInstance().set('trust proxy', 1);
 await app.listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? '127.0.0.1');

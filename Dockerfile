@@ -18,18 +18,13 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV DATABASE_PATH=/data/santa.sqlite
 ENV HOST=0.0.0.0
+ENV PORT=2222
+ENV STATIC_WEB_DIR=/app/web/dist
 COPY --from=api-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/api/package.json ./api/
 COPY --from=build /app/api/dist ./api/dist
+COPY --from=build /app/web/dist ./web/dist
 RUN mkdir -p /data && chown node:node /data && chmod 700 /data
 USER node
-EXPOSE 3000
+EXPOSE 2222
 CMD ["node", "api/dist/main.js"]
-
-FROM api AS demo
-COPY --from=build /app/web/dist ./web/dist
-COPY scripts/postcard-qa.mjs ./scripts/postcard-qa.mjs
-ENV QA_BIND=0.0.0.0
-ENV QA_PORT=8080
-EXPOSE 8080
-CMD ["node", "scripts/postcard-qa.mjs"]
