@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
-import { ConflictException, Injectable, Logger, OnModuleDestroy, OnModuleInit, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, Injectable, Logger, OnModuleDestroy, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { openDatabase, registrationDeadline, transaction } from './database.js';
 import { fields, nameKey, readCode, readName, readPreferences, readSubmissionKey } from './validation.js';
 
@@ -67,7 +67,7 @@ export class SantaService implements OnModuleInit, OnModuleDestroy {
 
     return transaction(this.database, () => {
       const existing = this.database.prepare(
-        'SELECT original_payload_hash FROM participant WHERE submission_hash = ?',
+        'SELECT original_payload_hash, code_hash FROM participant WHERE submission_hash = ?',
       ).get(submissionHash);
       if (existing && existing.original_payload_hash !== payloadHash) {
         throw new ConflictException('Эта отправка уже связана с другой заявкой.');
@@ -77,6 +77,10 @@ export class SantaService implements OnModuleInit, OnModuleDestroy {
       if (typeof seed !== 'string') throw new Error('Event code seed is missing.');
       const code = createHmac('sha256', seed).update(key).digest('hex').slice(0, 16).toUpperCase();
 
+      if (existing && existing.code_hash !== sha256(code)) {
+        throw new ConflictException('Код этой заявки был заменён администратором.');
+      }
+
       if (!existing) {
         this.requireRegistration();
         this.database.prepare(`
@@ -85,6 +89,38 @@ export class SantaService implements OnModuleInit, OnModuleDestroy {
         `).run(name, nameKey(name), wishes, budget, giftUrl, sha256(code), submissionHash, payloadHash);
       }
 
+      return { code: code.replace(/(.{4})(?=.)/g, '$1-') };
+    });
+  }
+
+  findEntries(input: unknown) {
+    const name = nameKey(readName(fields(input).name));
+    const matches = this.database.prepare(`
+      SELECT id, name, wishes, budget
+      FROM participant WHERE name_key = ? ORDER BY id LIMIT 51
+    `).all(name);
+    return { entries: matches.slice(0, 50), truncated: matches.length > 50 };
+  }
+
+  rotateCode(input: unknown) {
+    const body = fields(input);
+    const id = body.id;
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) {
+      throw new BadRequestException('Укажите ID заявки.');
+    }
+    const name = nameKey(readName(body.name));
+    return transaction(this.database, () => {
+      const existing = this.database.prepare('SELECT id FROM participant WHERE id = ? AND name_key = ?')
+        .get(id, name);
+      if (!existing) throw new NotFoundException('Заявка не найдена.');
+      const hashExists = this.database.prepare('SELECT id FROM participant WHERE code_hash = ?');
+      let code: string;
+      let hash: string;
+      do {
+        code = randomBytes(8).toString('hex').toUpperCase();
+        hash = sha256(code);
+      } while (hashExists.get(hash));
+      this.database.prepare('UPDATE participant SET code_hash = ? WHERE id = ?').run(hash, id);
       return { code: code.replace(/(.{4})(?=.)/g, '$1-') };
     });
   }

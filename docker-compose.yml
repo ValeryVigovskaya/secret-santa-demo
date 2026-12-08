@@ -3,6 +3,7 @@ services:
     image: "${SANTA_IMAGE:?Set SANTA_IMAGE to the published Secret Santa image}"
     environment:
       PORT: "2222"
+      SANTA_ADMIN_TOKEN: "${SANTA_ADMIN_TOKEN:-}"
       BEHIND_PROXY: "1"
       REGISTRATION_CLOSES_AT: "${REGISTRATION_CLOSES_AT:-2026-12-12T00:00:00+03:00}"
     expose:

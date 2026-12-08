@@ -1,6 +1,7 @@
 import 'reflect-metadata';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Module, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Module, NotFoundException, Post, UnauthorizedException } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { SantaService } from './santa.service.js';
@@ -55,9 +56,42 @@ class SantaController {
   }
 }
 
+@Controller('admin')
+class SantaAdminController {
+  constructor(@Inject(SantaService) private readonly santa: SantaService) {}
+
+  @Post('entries/search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  search(@Body() body: unknown, @Headers('authorization') authorization: string | undefined) {
+    this.requireAdmin(authorization);
+    return this.santa.findEntries(body);
+  }
+
+  @Post('entries/rotate-code')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  rotate(@Body() body: unknown, @Headers('authorization') authorization: string | undefined) {
+    this.requireAdmin(authorization);
+    return this.santa.rotateCode(body);
+  }
+
+  private requireAdmin(authorization: string | undefined) {
+    const configured = process.env.SANTA_ADMIN_TOKEN;
+    if (!configured || !/^[a-fA-F0-9]{64}$/.test(configured)) throw new NotFoundException();
+    const supplied = authorization?.match(/^Bearer ([a-fA-F0-9]{64})$/i)?.[1];
+    const digest = (value: string) => createHash('sha256').update(value).digest();
+    if (!supplied || !timingSafeEqual(digest(configured), digest(supplied))) {
+      throw new UnauthorizedException();
+    }
+  }
+}
+
 @Module({
   imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }])],
-  controllers: [SantaController],
+  controllers: [SantaController, SantaAdminController],
   providers: [SantaService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 class AppModule {}
