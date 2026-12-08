@@ -1,0 +1,79 @@
+openapi: 3.0.3
+info:
+  title: Тайный Санта · Администрирование
+  version: '1.0'
+security:
+  - adminBearer: []
+paths:
+  /api/admin/entries/search:
+    post:
+      summary: Найти заявки по ФИО
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Name'
+      responses:
+        '200':
+          description: Найденные заявки без личных кодов
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries, truncated]
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, wishes, budget]
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        wishes: { type: string }
+                        budget: { type: integer }
+                  truncated: { type: boolean }
+        '400': { description: Некорректное ФИО }
+        '401': { description: Неверный административный токен }
+        '404': { description: Административные операции отключены }
+        '429': { description: Превышен лимит запросов }
+  /api/admin/entries/rotate-code:
+    post:
+      summary: Перевыпустить код для проверенной заявки
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Name'
+                - type: object
+                  required: [id]
+                  properties:
+                    id: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Новый личный код
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: string }
+        '400': { description: Некорректный ID или ФИО }
+        '401': { description: Неверный административный токен }
+        '404': { description: Заявка не найдена или административные операции отключены }
+        '429': { description: Превышен лимит запросов }
+components:
+  securitySchemes:
+    adminBearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Name:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 120 }
