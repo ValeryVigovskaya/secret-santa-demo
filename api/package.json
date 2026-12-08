@@ -13,7 +13,8 @@
     "@nestjs/platform-express": "^11.1.0",
     "@nestjs/throttler": "^6.4.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "swagger-ui-dist": "5.36.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

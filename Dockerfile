@@ -24,6 +24,7 @@ COPY --from=api-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/api/package.json ./api/
 COPY --from=build /app/api/dist ./api/dist
 COPY --from=build /app/web/dist ./web/dist
+COPY docs/admin-openapi.yaml ./docs/admin-openapi.yaml
 RUN mkdir -p /data && chown node:node /data && chmod 700 /data
 USER node
 EXPOSE 2222

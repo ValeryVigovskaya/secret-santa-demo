@@ -5,6 +5,7 @@ import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Module, NotFo
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { SantaService } from './santa.service.js';
+import { serveSwagger } from './swagger.js';
 
 @Controller()
 class SantaController {
@@ -99,6 +100,7 @@ class AppModule {}
 process.umask(0o077);
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['log', 'error', 'warn'] });
 app.setGlobalPrefix('api');
+serveSwagger(app);
 if (process.env.STATIC_WEB_DIR) app.useStaticAssets(process.env.STATIC_WEB_DIR);
 app.enableShutdownHooks();
 if (process.env.BEHIND_PROXY === '1') app.getHttpAdapter().getInstance().set('trust proxy', 1);

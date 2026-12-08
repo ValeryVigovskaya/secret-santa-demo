@@ -8,3 +8,5 @@ data
 **/*.sqlite*
 design
 releases
+*.tar
+v.khalitova@gaz16.dev
